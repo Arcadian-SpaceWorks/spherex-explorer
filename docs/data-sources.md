@@ -1,53 +1,33 @@
-# Data and API provenance
+# Data sources and provenance
 
-Verified on 2026-11-06 against official sources and the live IRSA service.
+Arcadian SkyTracker is an independent Arcadian SpaceWorks project. NASA/IPAC IRSA supplies the SPHEREx archive data and services; [Aladin Lite](https://github.com/cds-astro/aladin-lite) is provided by CDS. These external services and datasets are credited here without implying NASA or CDS endorsement.
 
-## Published table and columns
+## Live SPHEREx observations
 
-The official [SPHEREx Help PDF](https://irsa.ipac.caltech.edu/onlinehelp/spherex/help.pdf) includes `FROM spherex.obscore`. The official [data-access guide](https://github.com/Caltech-IPAC/spherex-archive-documentation/blob/main/documentation/spherex_data_access.md) describes public archive access. The [IRSA tutorial](https://github.com/Caltech-IPAC/irsa-tutorials/blob/main/tutorials/spherex/spherex_cutouts.md) demonstrates ICRS point-in-footprint queries (its alternative tables are `spherex.artifact` and `spherex.plane`). This application uses ObsCore as requested, with its published `s_region` footprint.
+[`backend/app/irsa.py`](../backend/app/irsa.py) queries the public `spherex.obscore` table at `https://irsa.ipac.caltech.edu/TAP/sync`. It checks the published schema before use, then searches for records whose `s_region` footprint contains the selected ICRS point. The ADQL query uses `TOP 101`; the client returns at most 100 records and marks truncation. IRSA errors, malformed TAP responses, timeouts and schema changes are reported as unavailable rather than replaced with synthetic observations. [`GET /api/observations`](../backend/app/main.py) validates finite coordinates and optional detector/wavelength inputs.
 
-We independently executed this query against the official production TAP endpoint, not a guessed or test endpoint:
+| ObsCore field | Use in the app |
+| --- | --- |
+| `obs_id`, `energy_bandpassname`, `obs_collection` | Observation identity, detector and archive release. An observation ID can occur for several detectors. |
+| `s_region`, `s_ra`, `s_dec` | Point-in-footprint search and published image center. A footprint hit is not proof that a requested cutout has usable target pixels. |
+| `t_min`, `t_max`, `t_exptime` | Archive observation bounds in MJD and exposure metadata. `t_min` becomes the displayed UTC observation time. |
+| `em_min`, `em_max` | Whole-product spectral bounds in **metres**, used for optional filtering. Missing or inconsistent bounds remain unknown. They do not certify the wavelength at a selected pixel. |
+| `access_url`, `access_format` | Product/DataLink access and format. |
 
-```sql
-SELECT column_name, datatype, unit
-FROM TAP_SCHEMA.columns
-WHERE table_name = 'spherex.obscore'
-```
+The field meanings follow [IRSA SPHEREx help](https://irsa.ipac.caltech.edu/onlinehelp/spherex/help.pdf), the [SPHEREx archive access guide](https://caltech-ipac.github.io/spherex-archive-documentation/spherex-data-access/), the [IRSA cutout tutorial](https://github.com/Caltech-IPAC/irsa-tutorials/blob/main/tutorials/spherex/spherex_cutouts.md), and the [IVOA ObsCore standard](https://www.ivoa.net/documents/ObsCore/20170509/REC-ObsCore-v1.1-20170509.pdf). The app's numeric wavelength input range of 0.7–5.1 µm is input validation, not a per-detector coverage claim. Unknown coverage is retained and labeled. A query result may include several releases; the app does not silently deduplicate them into one calibrated series.
 
-The service confirmed all application columns:
+[`backend/app/image_download.py`](../backend/app/image_download.py) resolves a single original FITS DataLink `#this` product when required, or uses an allowed IRSA image-server URL. It requests documented `center`/`size` cutouts where supported, rejects redirects that lose cutout parameters, validates the destination host/path and public DNS, and enforces transfer limits. The [IRSA image-server cutout guide](https://irsa.ipac.caltech.edu/ibe/cutouts.html) describes this request form. An unsupported cutout or unavailable archive is an error, not an automatic full-file or synthetic fallback. Original FITS bytes are retained; preview PNGs are derived display products. See [Architecture](architecture.md) for the local processing path.
 
-| Column | IRSA type | Unit / interpretation |
-| --- | --- | --- |
-| obs_id | char | Observation ID (not unique across detectors) |
-| s_ra, s_dec | double | deg, ICRS image center |
-| s_region | char | ObsCore sky footprint |
-| t_min, t_max | double | d, MJD observation bounds |
-| t_exptime | double | s |
-| em_min, em_max | double | m |
-| energy_bandpassname | char | Detector/bandpass label |
-| obs_collection | char | Archive collection/release |
-| access_url | char | Product access/DataLink endpoint |
-| access_format | char | MIME type |
+## Preloaded real data
 
-The production client repeats a required-column check at first use. It does not assume a particular release collection or fabricate missing columns. The query can return multiple available releases and detectors; collection and bandpass remain visible. No cross-release deduplication is attempted.
+Demo Mode serves a fixed, locally packaged selection of **real SPHEREx FITS cutouts**, not new live queries and not synthetic images. The [manifest](../frontend/public/demo/manifest.json) contains 60 images: M101 3, M31 18, Barnard's Star 21 and 3I/ATLAS 18. Its per-image source URL, observation ID, UTC timestamp, detector, release where recorded, local paths and SHA-256 checksums can be inspected alongside the FITS and previews. The independent [source records](../demo/source-records/) and saved [discovery tables and audit](../demo/discovery/) support reproducibility. Local checksum checks establish consistency of the packaged files and records; they are not a cryptographic attestation by IRSA.
 
-## Bounded discovery query
+M31 is represented across three survey passes. Barnard's Star uses predicted positions propagated from saved [Gaia DR3 astrometry](../demo/discovery/barnard-gaia-dr3.csv), and the prepared sequence spans QR2 and QR3 releases. For 3I/ATLAS, per-exposure predicted positions come from the [official IRSA comet observation table](https://irsa.ipac.caltech.edu/data/SPHEREx/docs/comet3iatlas/obscore_3I_Atlas.vot), preserved as [`demo/discovery/3i-atlas.vot`](../demo/discovery/3i-atlas.vot). Predictions are ephemeris information, not measured positions in these images. The [selection plans](../demo/plans/) record candidate and retention decisions. Additional discovery records for RW Aur, R Draconis and WISE 0855 are **metadata investigations**, not delivered demo FITS or verified detections.
 
-```sql
-SELECT TOP 101 obs_id, s_ra, s_dec, t_min, t_max, t_exptime,
-  em_min, em_max, energy_bandpassname, obs_collection, access_url, access_format
-FROM spherex.obscore
-WHERE 1=CONTAINS(POINT('ICRS',210.80227,54.34895),s_region)
-ORDER BY t_min DESC, obs_id ASC, energy_bandpassname ASC
-```
+Reference sources used for target regions and context include [M101](https://simbad.cds.unistra.fr/simbad/sim-basic?Ident=M101), [M31](https://simbad.u-strasbg.fr/simbad/sim-basic?Ident=m31), [Barnard's Star](https://simbad.cds.unistra.fr/simbad/sim-basic?Ident=Barnard%27s+star), the [IRSA 3I/ATLAS collection](https://irsa.ipac.caltech.edu/data/SPHEREx/docs/comet3iatlas/index.html), the [RW Aur reference](https://archive.stsci.edu/prepds/starcat/StarCAT-summary/Table_1.pdf), the [R Dra reference](https://aladin.cds.unistra.fr/simbad-thumbnails/thumbnails42.html), and the [WISE 0855 discovery paper](https://doi.org/10.1088/2041-8205/786/2/L18). These sources identify regions or provide predictions; they do not by themselves prove source visibility, variability or motion in the bundled cutouts.
 
-Request parameters: `REQUEST=doQuery`, `LANG=ADQL`, `FORMAT=votable`, `MAXREC=101`. TAP `QUERY_STATUS=ERROR` and malformed payloads fail explicitly. `OVERFLOW` is valid truncated data. IRSA supplies distinct VOTable FIELD IDs (`col_0`, etc.) and names (`obs_id`, etc.); Astropy is explicitly instructed to use names.
+## Sky atlas and scientific image fields
 
-## Map API
+Live Mode loads the pinned `aladin-lite@3.8.1` package from the frontend dependencies and network [DSS2 color HiPS tiles](https://alasky.cds.unistra.fr/MocServer/query?ID=CDS%2FP%2FDSS2%2Fcolor&fmt=html&get=record) through the public STScI mirror selected in [`SkyMap.jsx`](../frontend/src/components/SkyMap.jsx). DSS2 is an **optical navigation background**, separate from the SPHEREx infrared FITS data. No atlas tiles are included in Demo Mode.
 
-[Official release v3.8.1](https://github.com/cds-astro/aladin-lite/releases/tag/v3.8.1) was confirmed stable (not prerelease). Loaded from the official `aladin-lite@3.8.1` npm package after `A.init`; npm integrity is locked. Its JavaScript, embedded styles, and WebAssembly are served locally. The versioned CDN was unresponsive from this development environment, so it is not a runtime dependency. The pinned [View.js source](https://github.com/cds-astro/aladin-lite/blob/v3.8.1/src/js/View.js) confirms that the generic `click` callback provides `{ra, dec, x, y, isDragging}`, computing RA/Dec with `pix2world(x, y, 'icrs')`. The application ignores drag releases. It uses `gotoRaDec`, `getFov`, `A.catalog`, and `A.source`, with `zoomChanged` and `resizeChanged` listeners. The underlying Aladin pan/zoom and branding are preserved.
-
-
-The sky background uses the genuine DSS2 color HiPS from STScI's public mirror:
-`https://stpubdata.s3.us-east-1.amazonaws.com/mast/skybackgrounds/DSSColor`.
-This mirror is published in the [official CDS survey registry](https://alasky.cds.unistra.fr/MocServer/query?ID=CDS%2FP%2FDSS2%2Fcolor&fmt=html&get=record). Its metadata and CORS headers were checked directly; browser tests confirm real HEALPix JPEG tile downloads. The mirror avoids this environment's CDS connectivity problem and IRSA's missing CORS headers on its DSS2 mirror. No sky images are baked into the application.
+SPHEREx IMAGE arrays carry surface brightness; FLAGS, VARIANCE, ZODI, PSF and WCS-WAVE extensions are retained where supplied. The displayed target wavelength from WCS-WAVE is approximate. The [official product guide](https://caltech-ipac.github.io/spherex-archive-documentation/spherex-data-products/), [IRSA introduction tutorial](https://github.com/Caltech-IPAC/irsa-tutorials/blob/main/tutorials/spherex/spherex_intro.md), [IRSA spectrophotometry guidance](https://irsa.ipac.caltech.edu/onlinehelp/spherex/spherex/sp.html), and [instrument description](https://spherex.caltech.edu/page/instrument) explain why calibrated spectral response, quality flags, PSF and uncertainty matter. See [Scientific methodology](scientific-methodology.md) and [Validation and limitations](validation-and-limitations.md) for what the application actually checks.

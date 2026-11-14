@@ -2,7 +2,7 @@
 
 **Explore a Changing Universe**
 
-Arcadian SkyTracker is an interactive astronomical exploration platform developed by **Arcadian SpaceWorks** for the **NASA Space Apps Challenge**. It helps visitors find real NASA SPHEREx infrared observations, browse them over time, compare images, and understand what the available data can—and cannot—show.
+Arcadian SkyTracker is an interactive astronomical exploration platform developed by **Arcadian SpaceWorks** for the **NASA Space Apps Challenge 2026**. It helps visitors find real NASA SPHEREx infrared observations, browse them over time, compare images, and understand what the available data can—and cannot—show.
 
 ## Project overview
 
@@ -51,6 +51,13 @@ flowchart LR
 ~~~
 
 Vite proxies requests beginning with /api to FastAPI. Demo previews and the manifest are served locally; FITS readouts and comparisons still use the backend. There is no database or user account service.
+
+## Documentation
+
+- [Architecture](docs/architecture.md): live and offline data paths, components, services, and bundle reproduction.
+- [Data sources and provenance](docs/data-sources.md): IRSA, the packaged real observations, target references, and the sky atlas.
+- [Scientific methodology](docs/scientific-methodology.md): time and wavelength handling, comparison rules, real-image examples, comet predictions, and synthetic experiments.
+- [Validation and limitations](docs/validation-and-limitations.md): current test evidence, reproduction commands, and boundaries on scientific interpretation.
 
 ## Getting started
 
@@ -127,7 +134,7 @@ Validate the bundled data before a presentation:
 .venv/bin/python scripts/prepare_demo.py --validate frontend/public/demo
 ~~~
 
-See [Demo architecture](docs/demo-architecture.md) and [target provenance](docs/demo-target-showcase.md).
+See [Architecture](docs/architecture.md) and [Data sources and provenance](docs/data-sources.md) for the bundle design and target records.
 
 ## Live Mode
 
@@ -144,13 +151,13 @@ Same-detector images can still represent different wavelengths at the selected p
 3. Switch between **Fixed sky** and **Follow predicted comet**. Cyan dashed rings show positions from the verified IRSA prediction table. The scientific details describe local image checks near those positions.
 4. Select two observations as A and B, press **Find Changes**, and read the result and expandable scientific details.
 
-The bundled sequence has 12 exposure IDs and 13 exact UTC timestamps across about 3.33 hours. The official predicted separation between its first and last positions is about 581.80 arcseconds. Image checks find local excesses near some predictions, but do not establish their identity or calibrated positional uncertainty. The app therefore does not report verified comet motion. See [comet analysis and limitations](docs/comet-integration.md).
+The bundled sequence has 12 exposure IDs and 13 exact UTC timestamps across about 3.33 hours. The official predicted separation between its first and last positions is about 581.80 arcseconds. Image checks find local excesses near some predictions, but do not establish their identity or calibrated positional uncertainty. The app therefore does not report verified comet motion. See [Scientific methodology](docs/scientific-methodology.md) and the [per-frame comet results](docs/comet-validation-results.json).
 
 ## Scientific integrity
 
 SPHEREx uses infrared filters whose effective wavelength changes across an image. Images from different wavelengths may show different structures even if the sky has not changed. Alignment, background, calibration, image sharpness (PSF), quality flags, and uncertainty all affect a comparison.
 
-The app distinguishes **what the pixels show**, **what observation metadata predict**, and **what scientific evidence supports**. It can display visual residuals while blocking unsupported astronomical change claims. Its controlled synthetic tests validate software behavior only; they are not observations or discoveries. Read the [real-observation assessment](docs/final-real-analysis.md) and [scientific change-detection notes](docs/scientific-change-detection.md) for the current evidence and limits.
+The app distinguishes **what the pixels show**, **what observation metadata predict**, and **what scientific evidence supports**. It can display visual residuals while blocking unsupported astronomical change claims. Its controlled synthetic tests validate software behavior only; they are not observations or discoveries. Read [Scientific methodology](docs/scientific-methodology.md) and [Validation and limitations](docs/validation-and-limitations.md) for the evidence and its limits.
 
 ## Tests and build
 
